@@ -30,8 +30,28 @@ def picture_path() -> str:
     return os.path.join(here, "entry.jpg")
 
 
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    """Read (width, height) from the JPEG start-of-frame segment."""
+    pos = 2  # skip the SOI marker
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            raise ValueError("entry.jpg has a corrupt JPEG segment")
+        marker = data[pos + 1]
+        if marker in (0xC0, 0xC1, 0xC2):  # SOF0/1/2 carry the frame size
+            height = int.from_bytes(data[pos + 5 : pos + 7], "big")
+            width = int.from_bytes(data[pos + 7 : pos + 9], "big")
+            return width, height
+        if marker == 0xDA:  # start of scan: no frame header found
+            break
+        length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+        if length < 2:
+            raise ValueError("entry.jpg has a corrupt JPEG segment length")
+        pos += 2 + length
+    raise ValueError("entry.jpg has no JPEG frame header")
+
+
 def check_picture(path: str) -> bytes:
-    """Hold the picture to the gate: whole JPEG, at most 1 MiB."""
+    """Hold the picture to the gate: whole JPEG, 1024x1024, at most 1 MiB."""
     with open(path, "rb") as fh:
         data = fh.read()
     if len(data) < 4:
@@ -42,6 +62,9 @@ def check_picture(path: str) -> bytes:
         raise ValueError("entry.jpg does not start with a JPEG header")
     if not data.endswith(b"\xff\xd9"):
         raise ValueError("entry.jpg does not end with a JPEG trailer")
+    size = jpeg_size(data)
+    if size != (1024, 1024):
+        raise ValueError(f"entry.jpg is {size[0]}x{size[1]}, not 1024x1024")
     return data
 
 
